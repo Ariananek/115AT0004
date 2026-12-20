@@ -39,12 +39,13 @@ if (!api) {
 #hnm #camstat{display:flex;justify-content:space-between;gap:8px;padding:5px 8px;font-size:15px;font-style:italic;color:var(--dim);border-top:1px solid var(--line)}
 #hnm #pinchbar{height:3px;background:var(--line);position:relative}
 #hnm #pinchbar i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--ink)}
-#hnm .overlay{position:fixed;inset:0;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,.93));z-index:10;text-align:center;padding:24px}
+#hnm .overlay{position:fixed;inset:0;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,.93));z-index:10;text-align:center;padding:clamp(16px,4vh,40px) 24px 32px}
 #hnm .card{max-width:640px;margin:auto}
-#hnm .card h1{font-size:clamp(46px,9vw,92px);letter-spacing:.06em;font-weight:700;line-height:.95;text-transform:uppercase}
+#hnm .card h1{font-size:clamp(40px,min(9vw,12vh),92px);letter-spacing:.06em;font-weight:700;line-height:1.08;padding-top:.08em;text-transform:uppercase}
 #hnm .card .sub{margin-top:.5em;font-size:clamp(20px,2.6vw,27px);font-style:italic;color:var(--dim)}
 #hnm .card ol{margin:1.6em auto 1.4em;max-width:30em;text-align:left;font-size:clamp(18px,2.2vw,22px);line-height:1.45;padding-left:1.4em;color:#d9d6cd}
 #hnm .card ol b{color:#fff}
+@media (max-height:800px){#hnm .card ol{margin:1em auto;font-size:18px;line-height:1.35}#hnm .card .sub{font-size:20px}}
 #hnm .btns{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
 #hnm #status{margin-top:1.1em;font-size:18px;font-style:italic;color:var(--dim);min-height:1.4em}
 #hnm #status.err{color:#fff;border:1px solid var(--ink);padding:.5em .8em;display:inline-block}
@@ -64,6 +65,9 @@ if (!api) {
 @media (prefers-reduced-motion:reduce){#hnm *,#hnm *::before,#hnm *::after{animation:none!important;transition:none!important}}
 #hnm{position:fixed;inset:0;z-index:2147483000;background:#000;color:var(--ink);font-family:'Cormorant Garamond','Iowan Old Style',Georgia,serif;overflow:hidden;user-select:none;-webkit-user-select:none}
 #hnm .x{position:fixed;left:14px;top:12px;z-index:20;padding:.25em .7em;font-size:1rem}
+#hnm #hudbtns{position:absolute;left:22px;top:62px;display:flex;gap:8px;pointer-events:auto}
+#hnm #hudbtns button{padding:.3em .8em;font-size:1rem;background:rgba(0,0,0,.6)}
+#hnm #hudbtns button:hover:not(:disabled){background:var(--ink)}
 `; document.head.appendChild(style);
   const root = document.createElement('div'); root.id = 'hnm'; root.innerHTML = `<canvas id="gl"></canvas>
 <video id="cam" playsinline muted style="position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none"></video>
@@ -74,6 +78,7 @@ if (!api) {
   <div id="scorebox"><div id="score">0</div><div id="combo"></div></div>
   <div id="judge"></div>
   <div id="hint"></div>
+  <div id="hudbtns"><button id="btnRestart">↻ Restart (R)</button><button id="btnCam">📷 Camera: off</button></div>
 </div>
 
 <div id="camwrap" class="hidden">
@@ -164,7 +169,7 @@ const LIVES = 5;
 /* ============================================================
    3. STATE
    ============================================================ */
-let state = 'boot';   // boot | menu | starting | play | dying | over
+let state = 'boot';   // boot | menu | starting | armed | play | dying | over
 let mode = 'key';     // key | hand
 let ac = null, t0 = null, cps = CPM / 60;
 let audioOff = 0, camLat = 0.09;
@@ -591,6 +596,7 @@ function endGame(won) {
   const tot = notes.length, acc = tot ? S.hit / tot : 0, sc = Math.round(S.score);
   const rank = won ? (acc >= .97 ? 'S' : acc >= .88 ? 'A' : acc >= .72 ? 'B' : 'C') : (acc >= .6 ? 'C' : 'D');
   setTimeout(() => {
+    if (state !== 'over') return;     // the player pressed Restart in the meantime
     $('endtitle').textContent = won ? 'Song cleared!' : 'You got bitten!';
     $('rank').textContent = rank;
     $('endstats').innerHTML = `<span>Score</span><span>${sc.toLocaleString('en-US')}</span><span>Cleared</span><span>${S.hit} / ${tot}</span><span>Perfect</span><span>${S.perfect}</span><span>Longest streak</span><span>${S.maxCombo}</span><span>Lives left</span><span>${S.lives}</span>`;
@@ -602,9 +608,10 @@ function endGame(won) {
    9. HAND — MediaPipe Hands, pinch thumb + index finger = jump
    ============================================================ */
 const video = $('cam'), cv = $('camview'), cx = cv.getContext('2d');
-let hands = null, pinched = false, lastSeen = 0, pinchR = 1;
+let hands = null, pinched = false, lastSeen = 0, pinchR = 1, camLoop = 0;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 function onHands(res) {
+  if (!camOn) return;
   const now = performance.now(), W = cv.width, H = cv.height;
   cx.save(); cx.translate(W, 0); cx.scale(-1, 1); cx.drawImage(video, 0, 0, W, H); cx.restore();
   const lm = res.multiHandLandmarks && res.multiHandLandmarks[0];
@@ -624,6 +631,7 @@ function onHands(res) {
   $('handstat').textContent = 'hand found'; $('pinchstat').textContent = pinched ? 'PINCH' : 'open';
   $('pinchfill').style.width = (clamp(1 - (r - .25) / .8, 0, 1) * 100).toFixed(0) + '%';
 }
+function setCamBtn() { $('btnCam').textContent = '📷 Camera: ' + (camOn ? 'on' : 'off'); }
 async function startCam() {
   const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' }, audio: false });
   video.srcObject = stream; await video.play();
@@ -633,12 +641,27 @@ async function startCam() {
     hands.onResults(onHands);
     await hands.initialize();
   }
-  camOn = true; $('camwrap').classList.remove('hidden');
+  camOn = true; $('camwrap').classList.remove('hidden'); setCamBtn();
+  const id = ++camLoop;
   (async function loop() {
-    if (!camOn) return;
+    if (!camOn || id !== camLoop) return;
     if (video.readyState >= 2) { try { await hands.send({ image: video }); } catch (e) {} }
     requestAnimationFrame(loop);
   })();
+}
+function stopCam() {
+  camOn = false; camLoop++; pinched = false;
+  const s = video.srcObject; if (s) s.getTracks().forEach(t => t.stop());
+  video.srcObject = null; $('camwrap').classList.add('hidden'); setCamBtn();
+}
+async function toggleCam() {
+  const b = $('btnCam'); b.disabled = true;
+  if (camOn) { stopCam(); mode = 'key'; hint('Camera off — press Space or click to jump', 2500); }
+  else {
+    try { hint('Starting camera…', 20000); await startCam(); mode = 'hand'; hint('Camera on — pinch to jump', 2500); }
+    catch (e) { console.warn(e); stopCam(); mode = 'key'; hint('Could not start the camera.', 3000); }
+  }
+  b.disabled = false; b.blur();
 }
 
 /* ---- keyboard / mouse / touch ---- */
@@ -646,6 +669,7 @@ addEventListener('keydown', e => {
   if (root.style.display === 'none') return;
   if (e.code === 'Space') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) onAction(false); }
   else if (e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); closeGame(); }
+  else if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); restartNow(); }
 }, true);
 addEventListener('keyup', e => { if (root.style.display !== 'none' && e.code === 'Space') { e.preventDefault(); e.stopPropagation(); } }, true);
 canvas.addEventListener('pointerdown', () => { if (mode === 'key') onAction(false); });
@@ -672,7 +696,19 @@ function restartSong() {
   }
   return false;
 }
-  async function begin(useHand) {
+// RESTART: reset the run and restart the song right away (no waiting for the loop)
+function restartNow() {
+  if (state === 'menu' || state === 'starting' || state === 'boot') return;
+  resetGame(); armPrev = null; gameBase = 0;
+  $('end').classList.add('hidden'); $('hud').classList.remove('hidden');
+  state = 'armed';
+  if (!restartSong()) hint('Press Ctrl+. then Ctrl+Enter in the REPL to restart the song', 0);
+  try { $('btnRestart').blur(); } catch (e) {}
+}
+$('btnRestart').onclick = restartNow;
+$('btnCam').onclick = toggleCam;
+
+async function begin(useHand) {
   if (state !== 'menu') return; state = 'starting';
   $('btnHand').disabled = $('btnKey').disabled = true; mode = useHand ? 'hand' : 'key';
   try {
@@ -684,6 +720,7 @@ function restartSong() {
     resetGame(); armPrev = null; gameBase = 0;
     if ($('chkRestart').checked) restartSong();
     $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('hud').classList.remove('hidden');
+    setCamBtn();
     state = 'armed';
   } catch (e) {
     console.error(e); state = 'menu'; setStatus(String(e.message || e), true);
@@ -695,12 +732,14 @@ $('btnKey').onclick = () => begin(false);
 $('btnAgain').onclick = () => { $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); state = 'menu'; $('btnHand').disabled = !hasHands; $('btnKey').disabled = false; begin(mode === 'hand' && camOn); };
 $('btnClose').onclick = $('btnClose2').onclick = () => closeGame();
 function closeGame() {
-  state = 'menu'; root.style.display = 'none'; $('camwrap').classList.add('hidden');
+  state = 'menu'; root.style.display = 'none'; stopCam();
   $('hud').classList.add('hidden'); $('end').classList.add('hidden'); $('menu').classList.remove('hidden');
+  $('menu').scrollTop = 0; $('end').scrollTop = 0;
   $('btnHand').disabled = !hasHands; $('btnKey').disabled = false; setStatus('Ready.');
 }
 function openGame() {
   root.style.display = 'block'; resize(); try { document.activeElement && document.activeElement.blur(); } catch (e) {}
+  $('menu').scrollTop = 0; $('end').scrollTop = 0;
   state = 'menu'; setStatus(musicAlive() ? 'Hearing music from Strudel. Ready!' : 'No music detected — run your Strudel code (Ctrl+Enter) before playing.');
 }
 // calibration
@@ -745,14 +784,14 @@ function armLogic() {
   if (!musicAlive()) { hint('No music detected — run your Strudel code (Ctrl+Enter)', 0); armPrev = null; return; }
   const rel = relT(), ph = ((rel % LOOP) + LOOP) % LOOP;
   if ((armPrev === null && ph < 2.2) || (armPrev !== null && ph < armPrev - 1)) { gameBase = rel - ph; armPrev = null; state = 'play'; hint('', 0); return; }
-  hint(`Waiting for the song to loop back to the start… ${Math.ceil(LOOP - ph)} s left (or press Ctrl+. then Ctrl+Enter to start right away)`, 0); armPrev = ph;
+  hint(`Waiting for the song to loop back to the start… ${Math.ceil(LOOP - ph)} s left (or press R / Restart to start right away)`, 0); armPrev = ph;
 }
 window.__dbg = { get state() { return state; }, get S() { return S; }, get t0() { return t0; }, get cps() { return cps; }, songT: () => songT(), jump: () => onAction(false), bite: f => startBite(!!f), notes: () => notes, D };
 
 /* ============================================================
    12. STARTUP
    ============================================================ */
-drawHearts();
+drawHearts(); setCamBtn();
 const hasHands = typeof Hands === 'function';
 state = 'menu'; $('btnHand').disabled = !hasHands; $('btnKey').disabled = false;
 openGame();
