@@ -39,8 +39,8 @@ if (!api) {
 #hnm #camstat{display:flex;justify-content:space-between;gap:8px;padding:5px 8px;font-size:15px;font-style:italic;color:var(--dim);border-top:1px solid var(--line)}
 #hnm #pinchbar{height:3px;background:var(--line);position:relative}
 #hnm #pinchbar i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--ink)}
-#hnm .overlay{position:fixed;inset:0;display:flex;align-items:safe center;justify-content:center;overflow-y:auto;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,.93));z-index:10;text-align:center;padding:24px}
-#hnm .card{max-width:640px}
+#hnm .overlay{position:fixed;inset:0;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,.93));z-index:10;text-align:center;padding:24px}
+#hnm .card{max-width:640px;margin:auto}
 #hnm .card h1{font-size:clamp(46px,9vw,92px);letter-spacing:.06em;font-weight:700;line-height:.95;text-transform:uppercase}
 #hnm .card .sub{margin-top:.5em;font-size:clamp(20px,2.6vw,27px);font-style:italic;color:var(--dim)}
 #hnm .card ol{margin:1.6em auto 1.4em;max-width:30em;text-align:left;font-size:clamp(18px,2.2vw,22px);line-height:1.45;padding-left:1.4em;color:#d9d6cd}
@@ -97,7 +97,8 @@ if (!api) {
       <button id="btnKey" disabled>⎵ Space bar / mouse</button>
       <button id="btnClose">✕ Close (Esc)</button>
     </div>
-    <div id="status">Loading libraries…</div>
+       <label style="display:block;margin-top:1em;font-size:18px;font-style:italic;color:var(--dim);cursor:pointer"><input type="checkbox" id="chkRestart" checked style="accent-color:#f1efe8;margin-right:8px">Restart the song from the beginning when I press play</label>
+       <div id="status">Loading libraries…</div>
     <details>
       <summary>Latency calibration</summary>
       <label>Audio <input id="offAudio" type="range" min="-200" max="200" step="5" value="0"><output id="offAudioV">0 ms</output></label>
@@ -654,7 +655,24 @@ canvas.addEventListener('pointerdown', () => { if (mode === 'key') onAction(fals
    ============================================================ */
 const statusEl = $('status');
 const setStatus = (t, err) => { statusEl.textContent = t; statusEl.classList.toggle('err', !!err); };
-async function begin(useHand) {
+function restartSong() {
+  t0 = null; lastSync = 0;
+  const m = globalThis.strudelMirror || window.strudelMirror;
+  if (m && typeof m.evaluate === 'function') {
+    try { m.stop && m.stop(); } catch (e) {}
+    setTimeout(() => { try { m.evaluate(); } catch (e) { console.warn(e); } }, 150);
+    return true;
+  }
+  const ed = document.querySelector('.cm-content');
+  if (ed) {
+    const key = (k, code) => ed.dispatchEvent(new KeyboardEvent('keydown', { key: k, code, ctrlKey: true, bubbles: true, cancelable: true }));
+    key('.', 'Period');
+    setTimeout(() => key('Enter', 'Enter'), 150);
+    return true;
+  }
+  return false;
+}
+  async function begin(useHand) {
   if (state !== 'menu') return; state = 'starting';
   $('btnHand').disabled = $('btnKey').disabled = true; mode = useHand ? 'hand' : 'key';
   try {
@@ -664,6 +682,7 @@ async function begin(useHand) {
       try { await startCam(); } catch (e) { console.warn(e); mode = 'key'; setStatus('Could not start the camera — switching to Space bar / mouse.', true); await new Promise(r => setTimeout(r, 1400)); }
     } else if (useHand && camOn) { $('camwrap').classList.remove('hidden'); }
     resetGame(); armPrev = null; gameBase = 0;
+    if ($('chkRestart').checked) restartSong();
     $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('hud').classList.remove('hidden');
     state = 'armed';
   } catch (e) {
