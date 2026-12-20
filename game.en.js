@@ -39,7 +39,7 @@ if (!api) {
 #hnm #camstat{display:flex;justify-content:space-between;gap:8px;padding:5px 8px;font-size:15px;font-style:italic;color:var(--dim);border-top:1px solid var(--line)}
 #hnm #pinchbar{height:3px;background:var(--line);position:relative}
 #hnm #pinchbar i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--ink)}
-#hnm .overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,.93));z-index:10;text-align:center;padding:24px}
+#hnm .overlay{position:fixed;inset:0;display:flex;align-items:safe center;justify-content:center;overflow-y:auto;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,.93));z-index:10;text-align:center;padding:24px}
 #hnm .card{max-width:640px}
 #hnm .card h1{font-size:clamp(46px,9vw,92px);letter-spacing:.06em;font-weight:700;line-height:.95;text-transform:uppercase}
 #hnm .card .sub{margin-top:.5em;font-size:clamp(20px,2.6vw,27px);font-style:italic;color:var(--dim)}
